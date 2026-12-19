@@ -182,6 +182,27 @@ class Output(unittest.TestCase):
             self.assertIn("::error file=", cli(tmp, "--format", "github")[1])
         self.assertEqual(cli("/no/such/path")[0], 2)
 
+    def test_exclude(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "keep.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            for folder in ("vendored", "old", "src/legacy"):
+                (t / folder).mkdir(parents=True)
+                (t / folder / "x.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            (t / "old" / "note.ipynb").write_text(json.dumps(
+                {"cells": [{"cell_type": "code", "source": IMP + "pl.DataFrame().melt()"}]}))
+            files = lambda *args: json.loads(cli(tmp, "--format", "json", *args)[1])["files"]  # noqa: E731
+            self.assertEqual(files(), 5)
+            self.assertEqual(files("--exclude", "vendored"), 4)          # a folder, by name
+            self.assertEqual(files("--exclude", "old/*.py"), 4)         # a glob, relative path
+            self.assertEqual(files("--exclude", "src/legacy"), 4)       # a nested folder
+            self.assertEqual(files("--exclude", "*.ipynb"), 4)          # a name at any depth
+            self.assertEqual(files("--exclude", "vendored", "--exclude", "old"), 2)  # repeatable
+            # a file passed explicitly is always scanned, even when excluded
+            code, out = cli(str(t / "vendored" / "x.py"), "--exclude", "vendored")
+            self.assertEqual(code, 1)
+            self.assertIn("1 break on Polars 2", out)
+
 
 if __name__ == "__main__":
     unittest.main()
