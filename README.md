@@ -15,7 +15,9 @@ etl.py:4:1: silent [explode-empty] empty lists now explode to zero rows instead 
 1 files: 1 break on Polars 2, 1 can change results silently.
 ```
 
-It reads `.py` files and notebooks, never runs your code, and has no dependencies. You do not need Polars 2 installed.
+It reads `.py` files, notebooks, Markdown (`.md`) and Quarto (`.qmd`), never runs your code, and has no dependencies. You do not need Polars 2 installed.
+
+In Markdown and Quarto, the checker reads fenced blocks labeled `python`, `py` or `{python}`. Each example needs its own Polars import, such as `import polars as pl`. Findings use the document's line numbers. If one example fails to parse, the checker reports it and continues with the next block.
 
 ## Options
 
