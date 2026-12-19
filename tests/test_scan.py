@@ -1,0 +1,156 @@
+import contextlib
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
+from cases import CASES, CLEAN, PRE  # noqa: E402
+
+from polars2check.cli import main  # noqa: E402
+from polars2check.rules import RULES  # noqa: E402
+from polars2check.scan import notebook_source, scan_source  # noqa: E402
+
+IMP = "import polars as pl\n"
+
+
+def ids(src, sure=None):
+    return [f.rule for f in scan_source(src) if sure is None or f.sure is sure]
+
+
+def cli(*args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = main(list(args))
+    return code, out.getvalue()
+
+
+class Cases(unittest.TestCase):
+    def test_every_case_is_flagged(self):
+        for rule, want, code in CASES:
+            with self.subTest(code):
+                self.assertIn(rule, ids(PRE + code))
+                self.assertEqual(RULES[rule][0], "error" if want == "raises" else "silent")
+
+    def test_clean_code_is_quiet(self):
+        for code in CLEAN:
+            with self.subTest(code):
+                self.assertEqual(ids(PRE + code), [])
+
+    def test_every_rule_has_a_case(self):
+        # env-var cannot be shown in-process: the variable is read when polars loads.
+        self.assertEqual(set(RULES) - {r for r, _, _ in CASES}, {"env-var"})
+
+
+class Inference(unittest.TestCase):
+    def test_file_without_polars_is_skipped(self):
+        self.assertEqual(ids("import pandas as pd\npd.DataFrame().melt()"), [])
+
+    def test_pandas_next_to_polars(self):
+        src = IMP + "import pandas as pd\nd = pd.read_csv('x')\nd.melt()\nd.explode('a')\npl.col('a')"
+        self.assertEqual(ids(src), [])
+
+    def test_to_pandas_leaves_polars(self):
+        self.assertEqual(ids(IMP + "pl.read_csv('x').to_pandas().melt()"), [])
+
+    def test_unknown_receiver_is_maybe(self):
+        src = IMP + "def f(x):\n    return x.melt()"
+        self.assertEqual(ids(src, sure=True), [])
+        self.assertEqual(ids(src, sure=False), ["removed-method"])
+
+    def test_annotation_makes_it_sure(self):
+        for ann in ("pl.DataFrame", "'pl.DataFrame'", "pl.DataFrame | None", "pl.DataFrame | pl.LazyFrame"):
+            with self.subTest(ann):
+                self.assertEqual(ids(IMP + f"def f(x: {ann}):\n    return x.melt()", sure=True),
+                                 ["removed-method"])
+
+    def test_rebinding_and_scopes(self):
+        src = IMP + "x = pl.DataFrame()\nx = 'a'\nx.join(['b'], how='outer')\n"
+        self.assertEqual(ids(src), [])
+        src = IMP + "def f():\n    x = pl.DataFrame()\ndef g(x: str):\n    x.melt()"
+        self.assertEqual(ids(src), [])
+
+    def test_dict_fetch_and_sqlite(self):
+        self.assertEqual(ids(IMP + "cur.fetch(3)", sure=True), [])
+
+    def test_from_import(self):
+        self.assertEqual(ids("from polars import col, DataFrame\nDataFrame().select(col('a').flatten())"),
+                         ["removed-method"])
+
+    def test_pandas_testing_is_not_polars_testing(self):
+        src = IMP + "from pandas.testing import assert_frame_equal\nassert_frame_equal(a, b, check_dtype=False)"
+        self.assertEqual(ids(src), [])
+
+    def test_line_in_a_long_chain(self):
+        f = scan_source(IMP + "out = (\n    pl.scan_csv('x')\n    .select('a')\n    .fetch(3)\n)")[0]
+        self.assertEqual((f.line, f.col), (5, 6))
+
+    def test_env_var(self):
+        src = IMP + "import os\nos.environ['POLARS_AUTO_STRUCTIFY'] = '1'"
+        self.assertEqual(ids(src), ["env-var"])
+
+
+class Guards(unittest.TestCase):
+    def test_fallback_import_is_fine(self):
+        src = "try:\n    from polars._typing import A\nexcept ImportError:\n    from polars.type_aliases import A\n"
+        self.assertEqual(ids(src), [])
+
+    def test_fallback_method_is_fine(self):
+        src = IMP + "d = pl.DataFrame()\ntry:\n    d.with_row_index()\nexcept AttributeError:\n    d.with_row_count()"
+        self.assertEqual(ids(src), [])
+
+    def test_other_except_does_not_hide_it(self):
+        src = IMP + "try:\n    pl.DataFrame().melt()\nexcept ValueError:\n    pass"
+        self.assertEqual(ids(src, sure=True), ["removed-method"])
+
+    def test_version_check_is_maybe(self):
+        src = IMP + "d = pl.DataFrame()\nif parse(pl.__version__) < (2,):\n    d.melt()\nelse:\n    d.unpivot()\nd.melt()"
+        self.assertEqual([f.sure for f in scan_source(src)], [False, True])
+
+    def test_type_checking_import_is_maybe(self):
+        src = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from polars.type_aliases import A"
+        self.assertEqual(ids(src, sure=True), [])
+        self.assertEqual(ids(src, sure=False), ["removed-module"])
+
+    def test_returned_datetime_is_maybe(self):
+        self.assertEqual(ids(IMP + "def f(y):\n    return pl.datetime(y, 1, 1)", sure=True), [])
+
+
+class Output(unittest.TestCase):
+    def test_ignore_comment(self):
+        self.assertEqual(ids(IMP + "pl.DataFrame().melt()  # polars2: ignore"), [])
+        self.assertEqual(ids(IMP + "pl.DataFrame().melt()  # polars2: ignore[removed-method]"), [])
+        self.assertEqual(ids(IMP + "pl.DataFrame().melt()  # polars2: ignore[lazy-order]"), ["removed-method"])
+
+    def test_notebook(self):
+        nb = {"cells": [{"cell_type": "markdown", "source": ["x ="]},
+                        {"cell_type": "code", "source": ["%matplotlib inline\n", "import polars as pl"]},
+                        {"cell_type": "code", "source": "%%bash\nls -l"},
+                        {"cell_type": "code", "source": "pl.DataFrame().melt()"}]}
+        self.assertEqual(ids(notebook_source(json.dumps(nb))), ["removed-method"])
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "a.py").write_text(IMP + "pl.DataFrame().explode('a')\n")
+            (t / ".venv").mkdir()
+            (t / ".venv" / "b.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            self.assertEqual(cli(tmp)[0], 0)
+            self.assertEqual(cli(tmp, "--fail-on", "silent")[0], 1)
+            (t / "bad.py").write_text("def (")
+            (t / "c.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            code, out = cli(tmp)
+            self.assertEqual(code, 1)
+            self.assertIn("could not parse", out)
+            self.assertIn("1 break on Polars 2, 1 can change", out)
+            self.assertEqual(cli(tmp, "--fail-on", "never")[0], 0)
+            self.assertEqual(len(json.loads(cli(tmp, "--format", "json")[1])["findings"]), 2)
+            self.assertIn("::error file=", cli(tmp, "--format", "github")[1])
+        self.assertEqual(cli("/no/such/path")[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

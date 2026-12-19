@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run every example on Polars 1 and Polars 2
+        run: |
+          python -m venv /tmp/v1 && /tmp/v1/bin/pip install -q "polars<2" pyarrow pandas
+          python -m venv /tmp/v2 && /tmp/v2/bin/pip install -q "polars>=2,<3" pyarrow pandas
+          python tests/differential.py /tmp/v1/bin/python /tmp/v2/bin/python

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polars2-check"
+description = "Find Python code that breaks, or silently gives other results, on Polars 2"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dynamic = ["version"]
+dependencies = []
+
+[project.scripts]
+polars2check = "polars2check.cli:main"
+
+[tool.setuptools]
+packages = ["polars2check"]
+
+[tool.setuptools.dynamic]
+version = { attr = "polars2check.__version__" }

@@ -1,0 +1,26 @@
+name: polars2-check
+description: Find Python code that breaks, or silently gives other results, on Polars 2
+inputs:
+  paths:
+    description: Files or folders to scan, separated by spaces
+    default: "."
+  fail-on:
+    description: "error, silent or never"
+    default: error
+  all:
+    description: Set to true to also show 'maybe' findings
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        ALL: ${{ inputs.all }}
+      run: |
+        read -ra paths <<< "$INPUT_PATHS"
+        args=(--format github --fail-on "$FAIL_ON")
+        [ "$ALL" = true ] && args+=(--all)
+        python3 -m polars2check "${args[@]}" -- "${paths[@]}"
