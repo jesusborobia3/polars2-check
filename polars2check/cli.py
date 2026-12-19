@@ -24,6 +24,9 @@ def main(argv=None) -> int:
     p.add_argument("paths", nargs="*", default=["."], help="files or folders (default: .)")
     p.add_argument("--all", action="store_true",
                    help="also show 'maybe' findings, where the type or the data decides")
+    p.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                   help="skip files and folders matching PATTERN, relative to the scanned "
+                        "folder; repeatable. A file passed explicitly is always scanned")
     p.add_argument("--format", choices=["text", "json", "github"], default="text")
     p.add_argument("--fail-on", choices=["error", "silent", "never"], default="error",
                    help="exit 1 on: error (default), silent (errors too) or never. "
@@ -35,7 +38,7 @@ def main(argv=None) -> int:
     if missing:
         print(f"polars2check: no such file or folder: {', '.join(missing)}", file=sys.stderr)
         return 2
-    found, n, bad = scan_paths(args.paths)
+    found, n, bad = scan_paths(args.paths, args.exclude)
     sure = [f for f in found if f.sure]
     maybe = len(found) - len(sure)
     shown = found if args.all else sure
