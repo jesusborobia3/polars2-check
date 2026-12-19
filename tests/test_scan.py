@@ -138,6 +138,22 @@ class Output(unittest.TestCase):
                         {"cell_type": "code", "source": "pl.DataFrame().melt()"}]}
         self.assertEqual(ids(notebook_source(json.dumps(nb))), ["removed-method"])
 
+    def test_document_blocks(self):
+        example = IMP + "pl.DataFrame().explode('a')\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "a.md").write_text(
+                "Prose\n````text\n```python\n" + example + "```\n````\n"
+                "```py\nif (\n```\n```python\n" + example + "```\n"
+                "```py\npl.DataFrame().explode('a')\n```\n")
+            (root / "b.qmd").write_text(
+                "  ~~~{python}\n  import polars as pl\n  pl.DataFrame().explode(\'a\')\n  ~~~\n```py\n" + example + "```\n")
+            data = json.loads(cli(tmp, "--format", "json")[1])
+            self.assertEqual(data["files"], 2)
+            self.assertEqual([f["line"] for f in data["findings"]], [13, 3, 7])
+            self.assertEqual(len(data["unparsed"]), 1)
+            self.assertIn("a.md:9", data["unparsed"][0])
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)

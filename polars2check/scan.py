@@ -384,11 +384,32 @@ def notebook_source(text: str) -> str:
     return "\n".join(out)
 
 
+def python_blocks(text: str):
+    """Yield the opening line number and source of each fenced Python example."""
+    lines = iter(enumerate(text.splitlines(), 1))
+    for number, line in lines:
+        match = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if not match:
+            continue
+        fence, info = match.groups()
+        if fence.startswith("`") and "`" in info:
+            continue
+        closing = re.compile(r" {0,3}" + fence + fence[0] + r"*[ \t]*")
+        indent = line.index(fence)
+        block = []
+        for _, content in lines:
+            if closing.fullmatch(content):
+                break
+            block.append(content[min(indent, len(content) - len(content.lstrip(" "))):])
+        if info.strip().lower() in {"python", "py", "{python}"}:
+            yield number, "\n".join(block)
+
+
 def iter_files(paths):
     for p in map(pathlib.Path, paths):
         if p.is_dir():
             for f in sorted(p.rglob("*")):
-                if f.suffix in (".py", ".ipynb") and f.is_file() \
+                if f.suffix in (".py", ".ipynb", ".md", ".qmd") and f.is_file() \
                         and not SKIP_DIRS & set(f.relative_to(p).parts[:-1]):
                     yield f
         else:
@@ -402,6 +423,18 @@ def scan_paths(paths) -> tuple[list[Finding], int, list[str]]:
         n += 1
         try:
             src = f.read_text(encoding="utf-8")
+            if f.suffix in (".md", ".qmd"):
+                for offset, block in python_blocks(src):
+                    try:
+                        findings = scan_source(block, f.as_posix())
+                    except (SyntaxError, ValueError, RecursionError) as e:
+                        line = offset + (getattr(e, "lineno", None) or 1)
+                        bad.append(f"{f.as_posix()}:{line}: {type(e).__name__}")
+                        continue
+                    for finding in findings:
+                        finding.line += offset
+                    found.extend(findings)
+                continue
             found += scan_source(notebook_source(src) if f.suffix == ".ipynb" else src, f.as_posix())
         except (SyntaxError, UnicodeDecodeError, ValueError, RecursionError) as e:
             bad.append(f"{f.as_posix()}: {type(e).__name__}")
