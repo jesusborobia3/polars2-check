@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import fnmatch
 import json
 import pathlib
 import re
@@ -427,21 +428,39 @@ def document_source(text: str) -> tuple[str, list[tuple[int, str]]]:
     return "\n".join(out), bad
 
 
-def iter_files(paths):
+def _excluded(rel: pathlib.PurePosixPath, patterns) -> bool:
+    """A pattern matches the path relative to the scanned folder, or any folder
+    above it, so excluding a folder excludes everything in it. A pattern with
+    no slash also matches a single name at any depth, like `vendored`."""
+    parts = rel.parts
+    prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    for pattern in patterns:
+        pat = pattern.removeprefix("./").rstrip("/")
+        if not pat:
+            continue
+        if any(fnmatch.fnmatchcase(prefix, pat) for prefix in prefixes):
+            return True
+        if "/" not in pat and any(fnmatch.fnmatchcase(part, pat) for part in parts):
+            return True
+    return False
+
+
+def iter_files(paths, exclude=()):
     for p in map(pathlib.Path, paths):
         if p.is_dir():
             for f in sorted(p.rglob("*")):
                 if f.suffix in (".py", ".ipynb", ".md", ".qmd") and f.is_file() \
-                        and not SKIP_DIRS & set(f.relative_to(p).parts[:-1]):
+                        and not SKIP_DIRS & set(f.relative_to(p).parts[:-1]) \
+                        and not _excluded(pathlib.PurePosixPath(f.relative_to(p).as_posix()), exclude):
                     yield f
         else:
-            yield p
+            yield p  # a file passed explicitly is always scanned
 
 
-def scan_paths(paths) -> tuple[list[Finding], int, list[str]]:
+def scan_paths(paths, exclude=()) -> tuple[list[Finding], int, list[str]]:
     """Returns (findings, files read, files that could not be parsed)."""
     found, n, bad = [], 0, []
-    for f in iter_files(paths):
+    for f in iter_files(paths, exclude):
         n += 1
         try:
             src = f.read_text(encoding="utf-8")
