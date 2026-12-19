@@ -236,6 +236,8 @@ class Scanner(ast.NodeVisitor):
         for arg, use in R.FUNCTION_ARGS.get(name, {}).items():
             if kwarg(node, arg) is not None:
                 self.add(node, "removed-argument", name=arg, use=use)
+        if name == "count" and not node.args and not node.keywords:
+            self.add(node, "count-no-args")
         if name in READERS and node.args and isinstance(node.args[0], ast.Name) \
                 and node.args[0].id in self.written:
             self.add(node, "bytesio-seek", name=node.args[0].id)
@@ -312,6 +314,9 @@ class Scanner(ast.NodeVisitor):
             fields = node.args[0] if node.args else kwarg(node, "fields")
             if fields is None or isinstance(fields, ast.Lambda):
                 self.add(at, "to-struct-fields")
+            for arg in ("n_field_strategy", "upper_bound"):
+                if kwarg(node, arg) is not None:
+                    self.add(at, "removed-argument", name=arg, use="fields=[...]")
         if m in ("hash", "hash_rows") and (base in FRAMES or base in COLUMNS) \
                 and (len(node.args) > 1 or any(kwarg(node, f"seed_{i}") for i in (1, 2, 3))):
             self.add(at, "hash-seeds")

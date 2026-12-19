@@ -16,6 +16,7 @@ RULES: dict[str, tuple[str, str]] = {
     "removed-module": ("error", "{name} was removed; use {use}"),
     "removed-argument": ("error", "argument {name}= was removed; use {use}"),
     "groupby-count": ("error", "group_by(...).count() was removed; use .len() (the column is called \"len\")"),
+    "count-no-args": ("error", "pl.count() needs a column now; use pl.len() to count rows (the column is called \"len\")"),
     "join-outer": ("error", "how=\"{name}\" was removed; use {use}"),
     "to-struct-fields": ("error", "list.to_struct() now needs the field names as a list: to_struct([\"a\", \"b\"])"),
     "hash-seeds": ("error", "hash() takes a single seed now"),
@@ -69,6 +70,7 @@ REMOVED_METHODS: dict[str, list[tuple[tuple[str, ...], str, bool]]] = {
 }
 
 REMOVED_FUNCTIONS = {
+    "arctan2d": "pl.arctan2(...).degrees()",
     "groups": "with_row_index() and agg(pl.col(\"index\"))",
     "read_csv_batched": "scan_csv().collect_batches()",
     "threadpool_size": "pl.thread_pool_size()",
@@ -95,19 +97,24 @@ _CSV = {"dtypes": "schema_overrides=",
         **_ROW_COUNT, **_RECHUNK}
 _PARQUET = {"allow_missing_columns": "missing_columns=\"insert\" or \"raise\"", **_ROW_COUNT, **_RECHUNK}
 _MEMORY_MAP = {"memory_map": "nothing: drop it"}
+_RETRIES = {"retries": "storage_options={\"max_retries\": n}"}
+_CACHE = {"cache": "nothing: drop it", "file_cache_ttl": "nothing: drop it"}
 
 # pl.<function>(argument=...)
 FUNCTION_ARGS: dict[str, dict[str, str]] = {
     "read_csv": {**_CSV, "n_threads": "nothing: drop it", "batch_size": "nothing: drop it",
                  "sample_size": "nothing: drop it"},
-    "scan_csv": _CSV,
-    "read_parquet": _PARQUET,
-    "scan_parquet": _PARQUET,
+    "scan_csv": {**_CSV, **_RETRIES, **_CACHE},
+    "read_parquet": {**_PARQUET, **_RETRIES},
+    "scan_parquet": {**_PARQUET, **_RETRIES},
+    "read_parquet_metadata": _RETRIES,
+    "read_ipc_stream": _RECHUNK,
+    "read_delta": _RECHUNK,
+    "scan_delta": _RECHUNK,
     "read_ipc": {**_MEMORY_MAP, **_ROW_COUNT, **_RECHUNK},
-    "scan_ipc": {**_MEMORY_MAP, **_ROW_COUNT, **_RECHUNK, "cache": "nothing: drop it",
-                 "file_cache_ttl": "nothing: drop it"},
-    "read_ndjson": {**_ROW_COUNT, "file_cache_ttl": "nothing: drop it"},
-    "scan_ndjson": {**_ROW_COUNT, "file_cache_ttl": "nothing: drop it"},
+    "scan_ipc": {**_MEMORY_MAP, **_ROW_COUNT, **_RECHUNK, **_CACHE, **_RETRIES},
+    "read_ndjson": {**_ROW_COUNT, **_RECHUNK, **_RETRIES, "file_cache_ttl": "nothing: drop it"},
+    "scan_ndjson": {**_ROW_COUNT, **_RECHUNK, **_RETRIES, "file_cache_ttl": "nothing: drop it"},
     "read_excel": {"xlsx2csv_options": "engine_options=", "read_csv_options": "read_options="},
     "read_ods": {"read_csv_options": "read_options="},
     "from_dataframe": {"allow_copy": "nothing: drop it"},
@@ -115,14 +122,16 @@ FUNCTION_ARGS: dict[str, dict[str, str]] = {
     "SQLContext": {"eager_execution": "eager="},
     "Array": {"width": "shape="},
     "corr": {"ddof": "nothing: it had no effect"},
-    "rolling_corr": {"min_periods": "min_samples="},
+    "rolling_corr": {"min_periods": "min_samples=", "ddof": "nothing: it had no effect"},
     "rolling_cov": {"min_periods": "min_samples="},
+    "QueryOptFlags": {"collapse_joins": "predicate_pushdown="},
     "collect_all": {**_STREAMING, **_FLAGS},
     "collect_all_async": _STREAMING,
 }
 
 # .<method>(argument=...): argument -> (receiver kinds, replacement, distinctive)
 _F, _LF, _DF, _C = ("df", "lf"), ("lf",), ("df",), ("expr", "series")
+_IO = {"retries": (_F, _RETRIES["retries"], True)}
 METHOD_ARGS: dict[str, dict[str, tuple[tuple[str, ...], str, bool]]] = {
     "join": {"join_nulls": (_F, "nulls_equal=", True)},
     "pivot": {"columns": (_DF, "on=", False)},
@@ -134,7 +143,10 @@ METHOD_ARGS: dict[str, dict[str, tuple[tuple[str, ...], str, bool]]] = {
     "upsample": {"by": (_DF, "group_by=", False)},
     "unpivot": {"streamable": (_LF, "nothing: drop it", True)},
     "to_arrow": {"future": (_DF, "compat_level=", False)},
-    "write_ipc": {"future": (_DF, "compat_level=", True)},
+    "write_ipc": {"future": (_DF, "compat_level=", True), **_IO},
+    **{m: _IO for m in ("write_csv", "write_parquet", "sink_csv", "sink_parquet", "sink_ipc", "sink_ndjson")},
+    "map_elements": {"returns_scalar": (("expr",), "nothing: drop it", True)},
+    "json_decode": {"infer_schema_length": (("str",), "nothing: drop it and pass dtype=", True)},
     "write_ipc_stream": {"future": (_DF, "compat_level=", True)},
     "write_delta": {"overwrite_schema": (_DF, "delta_write_options={\"schema_mode\": \"overwrite\"}", False)},
     "to_numpy": {"use_pyarrow": (("df", "series"), "nothing: drop it", True),
