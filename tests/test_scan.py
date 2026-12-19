@@ -12,7 +12,7 @@ from cases import CASES, CLEAN, PRE  # noqa: E402
 
 from polars2check.cli import main  # noqa: E402
 from polars2check.rules import RULES  # noqa: E402
-from polars2check.scan import notebook_source, scan_source  # noqa: E402
+from polars2check.scan import document_source, notebook_source, scan_source  # noqa: E402
 
 IMP = "import polars as pl\n"
 
@@ -144,15 +144,24 @@ class Output(unittest.TestCase):
             root = pathlib.Path(tmp)
             (root / "a.md").write_text(
                 "Prose\n````text\n```python\n" + example + "```\n````\n"
-                "```py\nif (\n```\n```python\n" + example + "```\n"
+                "```py\npl.col(\n```\n```python\n" + example + "```\n"
                 "```py\npl.DataFrame().explode('a')\n```\n")
             (root / "b.qmd").write_text(
                 "  ~~~{python}\n  import polars as pl\n  pl.DataFrame().explode(\'a\')\n  ~~~\n```py\n" + example + "```\n")
             data = json.loads(cli(tmp, "--format", "json")[1])
             self.assertEqual(data["files"], 2)
-            self.assertEqual([f["line"] for f in data["findings"]], [13, 3, 7])
+            self.assertEqual([f["line"] for f in data["findings"]], [13, 16, 3, 7])
             self.assertEqual(len(data["unparsed"]), 1)
             self.assertIn("a.md:9", data["unparsed"][0])
+
+    def test_document_source(self):
+        doc = ("# Guide\n\n```{python}\n%load_ext x\nimport polars as pl\n```\n\n"
+               "1. step\n\n    ```python title=\"a.py\"\n    pl.DataFrame().melt()\n    ```\n\n"
+               "```py\n>>> print(1)\n```\n\n```pycon\n>>> pl.DataFrame().melt()\n```\n\n"
+               "```{.python filename=\"b.py\"}\npl.DataFrame().melt()\n```\n")
+        src, bad = document_source(doc)
+        self.assertEqual([f.line for f in scan_source(src, "x.md")], [11, 23])
+        self.assertEqual(bad, [])  # the block that does not parse says nothing about Polars
 
     def test_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
