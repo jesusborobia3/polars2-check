@@ -182,6 +182,26 @@ class Output(unittest.TestCase):
             self.assertIn("::error file=", cli(tmp, "--format", "github")[1])
         self.assertEqual(cli("/no/such/path")[0], 2)
 
+    def test_exclude(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "keep.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            (t / "vendored").mkdir()
+            (t / "vendored" / "skip.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            (t / "old_notebook.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            data = json.loads(cli(tmp, "--exclude", "vendored/*", "--format", "json")[1])
+            self.assertEqual(data["files"], 2)
+            # a bare folder name skips everything under it, and patterns repeat
+            data = json.loads(cli(tmp, "--exclude", "vendored", "--exclude", "old_*",
+                                  "--format", "json")[1])
+            self.assertEqual(data["files"], 1)
+            self.assertEqual(len(data["findings"]), 1)
+            # a file passed explicitly is always scanned, even if it matches
+            data = json.loads(cli(str(t / "vendored" / "skip.py"), "--exclude", "vendored/*",
+                                  "--format", "json")[1])
+            self.assertEqual(data["files"], 1)
+            self.assertEqual(len(data["findings"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

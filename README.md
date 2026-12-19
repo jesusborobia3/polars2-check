@@ -21,6 +21,7 @@ In Markdown and Quarto it reads the fenced Python blocks (`python`, `py`, `{pyth
 
 ## Options
 
+- `--exclude PATTERN` skips files whose path relative to the scanned folder matches PATTERN (repeatable, e.g. `--exclude 'vendored/*'`); a file passed explicitly is always scanned.
 - `--all` also shows "maybe" findings: the type could not be worked out, or it depends on your data.
 - `--fail-on error|silent|never` sets when the exit code is 1. The default is `error`. "Maybe" findings never count.
 - `--format text|json|github`

@@ -22,6 +22,9 @@ def main(argv=None) -> int:
         prog="polars2check",
         description="Find code that breaks, or silently gives other results, on Polars 2.")
     p.add_argument("paths", nargs="*", default=["."], help="files or folders (default: .)")
+    p.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                   help="skip files whose path relative to the scanned folder matches "
+                        "PATTERN (repeatable); a file passed explicitly is always scanned")
     p.add_argument("--all", action="store_true",
                    help="also show 'maybe' findings, where the type or the data decides")
     p.add_argument("--format", choices=["text", "json", "github"], default="text")
@@ -35,7 +38,7 @@ def main(argv=None) -> int:
     if missing:
         print(f"polars2check: no such file or folder: {', '.join(missing)}", file=sys.stderr)
         return 2
-    found, n, bad = scan_paths(args.paths)
+    found, n, bad = scan_paths(args.paths, args.exclude)
     sure = [f for f in found if f.sure]
     maybe = len(found) - len(sure)
     shown = found if args.all else sure

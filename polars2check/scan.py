@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import fnmatch
 import json
 import pathlib
 import re
@@ -427,21 +428,31 @@ def document_source(text: str) -> tuple[str, list[tuple[int, str]]]:
     return "\n".join(out), bad
 
 
-def iter_files(paths):
+def _excluded(rel: pathlib.Path, patterns) -> bool:
+    """True if a pattern matches the relative path or one of its parent folders,
+    so both "vendored" and "vendored/*" skip everything under vendored/."""
+    parts = rel.parts
+    prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+    return any(fnmatch.fnmatchcase(prefix, pattern)
+               for pattern in patterns for prefix in prefixes)
+
+
+def iter_files(paths, exclude=()):
     for p in map(pathlib.Path, paths):
         if p.is_dir():
             for f in sorted(p.rglob("*")):
                 if f.suffix in (".py", ".ipynb", ".md", ".qmd") and f.is_file() \
-                        and not SKIP_DIRS & set(f.relative_to(p).parts[:-1]):
+                        and not SKIP_DIRS & set(f.relative_to(p).parts[:-1]) \
+                        and not _excluded(f.relative_to(p), exclude):
                     yield f
         else:
-            yield p
+            yield p  # a file passed explicitly is always scanned
 
 
-def scan_paths(paths) -> tuple[list[Finding], int, list[str]]:
+def scan_paths(paths, exclude=()) -> tuple[list[Finding], int, list[str]]:
     """Returns (findings, files read, files that could not be parsed)."""
     found, n, bad = [], 0, []
-    for f in iter_files(paths):
+    for f in iter_files(paths, exclude):
         n += 1
         try:
             src = f.read_text(encoding="utf-8")
