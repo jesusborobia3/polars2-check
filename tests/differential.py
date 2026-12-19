@@ -12,6 +12,7 @@ from cases import CASES, CLEAN, PRE  # noqa: E402
 
 RUNNER = r"""
 import json, os, sys, warnings
+os.environ["POLARS_MAX_THREADS"] = "4"  # with one thread Polars 2 keeps row order
 warnings.simplefilter("ignore")
 pre, codes = json.load(sys.stdin)
 import polars as pl

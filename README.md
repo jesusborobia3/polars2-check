@@ -2,7 +2,7 @@
 
 Finds Python code that breaks on [Polars 2](https://docs.pola.rs/releases/upgrade/2/), and code that keeps running but gives a different result.
 
-Polars 2 removes a long list of deprecated names, and those fail with a clear error. The harder part is what changes without one: `explode()` drops empty lists, `pl.datetime()` names its column differently, a lazy left join no longer keeps row order. This tool reads your source and points at both.
+Polars 2 removes a long list of deprecated names, and those fail with a clear error. The harder part is what changes without one: `explode()` drops empty lists, `pl.datetime()` names its column differently, a lazy left join may not keep row order. This tool reads your source and points at both.
 
 ```sh
 pip install git+https://github.com/jesusborobia3/polars2-check
@@ -29,7 +29,7 @@ Code that already supports both versions (`try`/`except AttributeError`, or an `
 ## GitHub Action
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v5
 - uses: jesusborobia3/polars2-check@v0
   with:
     paths: src
@@ -74,6 +74,8 @@ Some changes depend on column types or on the data, so a source scan misses them
 - `Map` and extension columns read from Arrow or Parquet
 - decimals and `%` in SQL queries
 - multi-file CSV scans, which now infer the schema from the first 10 files
+
+Row order is easy to miss in your own tests too. I ran the same lazy left join of 200,000 rows five times on Polars 2.2.0: it kept its order every time with one thread, lost it once with two, and lost it four times with four. Pass `maintain_order="left"` if you rely on it.
 
 It follows types inside one file only. If a function takes a frame, annotate it (`df: pl.DataFrame`) and its findings stop being "maybe".
 

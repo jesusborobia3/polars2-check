@@ -118,8 +118,10 @@ CASES = [
     ("explode-empty", "differs", 'out = pl.DataFrame({"a": [[1], []]}).select(pl.col("a").list.explode())'),
     ("explode-empty", "differs", 'out = pl.Series([[1], []]).explode()'),
     ("lazy-order", "differs", 'out = lf.unpivot(["a", "b"], index="g").collect()'),
-    ("lazy-order", "differs",
-     'out = lf.join(pl.LazyFrame({"a": [3, 2, 1], "z": [7, 8, 9]}), on="a", how="left").collect()'),
+    # With a few rows the order can survive by luck, so this one is large and runs five times.
+    ("lazy-order", "differs", 'n = 200_000; big = pl.LazyFrame({"i": range(n)}).with_columns(k=pl.col("i") * 7919 % n); '
+     'right = pl.LazyFrame({"k": range(n)}).with_columns(z=pl.col("k")); '
+     'out = all(big.join(right, on="k", how="left").collect()["i"].is_sorted() for _ in range(5))'),
     ("output-name", "differs",
      'out = pl.DataFrame({"y": [2001], "m": [1], "d": [1]}).select(pl.datetime("y", "m", "d")).columns'),
     ("output-name", "differs", 'out = pl.repeat(3, n=3, eager=True).name'),
