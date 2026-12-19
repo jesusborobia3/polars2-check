@@ -24,6 +24,7 @@ In Markdown and Quarto it reads the fenced Python blocks (`python`, `py`, `{pyth
 - `--all` also shows "maybe" findings: the type could not be worked out, or it depends on your data.
 - `--fail-on error|silent|never` sets when the exit code is 1. The default is `error`. "Maybe" findings never count.
 - `--format text|json|github`
+- `--exclude PATTERN` skips files and folders matching the pattern, relative to the scanned folder (for example `--exclude vendored` or `--exclude 'old/*.py'`). Repeat it for several patterns. A file passed explicitly is always scanned.
 - `# polars2: ignore` on a line hides its findings; `# polars2: ignore[explode-empty]` hides one rule.
 
 Code that already supports both versions (`try`/`except AttributeError`, or an `if` on the version) is not reported as an error.
