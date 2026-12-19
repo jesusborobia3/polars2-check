@@ -29,3 +29,23 @@ jobs:
           python -m venv /tmp/v1 && /tmp/v1/bin/pip install -q "polars<2" pyarrow pandas
           python -m venv /tmp/v2 && /tmp/v2/bin/pip install -q "polars>=2,<3" pyarrow pandas
           python tests/differential.py /tmp/v1/bin/python /tmp/v2/bin/python
+          python tests/api_diff.py /tmp/v1/bin/python /tmp/v2/bin/python
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write one file that breaks and one that does not
+        run: |
+          mkdir bad ok
+          printf 'import polars as pl\npl.scan_csv("a.csv").collect(streaming=True)\n' > bad/a.py
+          printf 'import polars as pl\npl.scan_csv("a.csv").collect(engine="streaming")\n' > ok/a.py
+      - uses: ./
+        with:
+          paths: ok
+      - id: bad
+        uses: ./
+        continue-on-error: true
+        with:
+          paths: bad
+      - if: steps.bad.outcome != 'failure'
+        run: echo "the action should have failed" && exit 1

@@ -39,6 +39,32 @@ Code that already supports both versions (`try`/`except AttributeError`, or an `
 
 Each rule has a small example in [`tests/cases.py`](tests/cases.py). CI runs every one on the latest Polars 1 and Polars 2 and fails if the old version does not work, or if the new one does not raise or differ as the rule says. The only rule without one is `env-var`, taken from the guide.
 
+CI also compares the public API of both versions ([`tests/api_diff.py`](tests/api_diff.py)), because the guide does not list every removal. `pl.count()` without a column is one it leaves out.
+
+## Published packages that fail on Polars 2
+
+On 19 December 2026 I scanned 343 packages on PyPI that depend on Polars, then installed the ones with errors and ran the flagged code. These eleven work on Polars 1.44.2, fail on 2.2.0, and their dependencies let pip install Polars 2:
+
+| Package | What fails |
+|---|---|
+| ibis-framework 12.0.0 | flattening arrays on the Polars backend (already fixed on `main`) |
+| functime 1.0.0 | `acf()` and `ljung_box_test()` |
+| featurewiz-polars 0.3.0 | the `target` and `woe` encoders |
+| datar-polars 0.0.3 | `paste()` with `collapse` |
+| polars-sgt 0.3.0 | `sgt_transform_df()` with groups |
+| pyquery-polars 4.1.2 | unpivot |
+| tidypolars-extra 0.2.0 | `to_pandas()` with Enum columns |
+| polars-mas 0.5.0 | the analysis of each pair |
+| polars-sas 5.107.1 | sending a `LazyFrame` to SAS |
+| async-db-polars 0.1.8 | `import async_db_polars.db` |
+| django-polars 0.2.0 | `import django_polars.io` |
+
+If you depend on one of them, pin `polars<2` until it is fixed. functime was found in an earlier, smaller scan. featurewiz-polars was run with `scikit-learn<1.6`, because newer versions break it on Polars 1 too. If you maintain one of these and have released a fix, open an issue and I will update the table.
+
+## Fixing the code
+
+This tool only reports. [polars-upgrade](https://github.com/MarcoGorelli/polars-upgrade) rewrites old names in place, and is worth running first on code from before Polars 1.0. Its last release is from June 2024, so it does not know the removals announced later: it changes 11 of the 93 examples here that raise on Polars 2.
+
 ## What it cannot see
 
 Some changes depend on column types or on the data, so a source scan misses them. Read these sections of the guide:

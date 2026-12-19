@@ -45,6 +45,12 @@ class Cases(unittest.TestCase):
         self.assertEqual(set(RULES) - {r for r, _, _ in CASES}, {"env-var"})
 
 
+class Messages(unittest.TestCase):
+    def test_no_replacement_reads_well(self):
+        f, = scan_source(IMP + "pl.corr('a', 'b', ddof=1)")
+        self.assertEqual(f.message, "argument ddof= was removed; it had no effect")
+
+
 class Inference(unittest.TestCase):
     def test_file_without_polars_is_skipped(self):
         self.assertEqual(ids("import pandas as pd\npd.DataFrame().melt()"), [])

@@ -53,8 +53,8 @@ class Scanner(ast.NodeVisitor):
         if self.guard == "skip" and level == "error":
             return
         sure = sure and self.guard is None
-        self.found.append(Finding(self.path, node.lineno, node.col_offset + 1, rule, level, sure,
-                                  msg.format(**{"name": "", "use": "", **fmt})))
+        text = msg.format(**{"name": "", "use": "", **fmt}).replace("; use nothing: ", "; ")
+        self.found.append(Finding(self.path, node.lineno, node.col_offset + 1, rule, level, sure, text))
 
     @staticmethod
     def at(node: ast.Call) -> ast.AST:
