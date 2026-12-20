@@ -62,9 +62,18 @@ class _SelfAssignments(ast.NodeVisitor):
         return self.attrs
 
     def visit_FunctionDef(self, node):
-        pass  # nested functions and classes have their own bindings
+        # A closure that sets an attribute runs at an unknown time: stay uncertain.
+        a = node.args
+        if any(arg.arg == "self" for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs]):
+            return
+        for n in ast.walk(node):
+            if isinstance(n, ast.Attribute):
+                self.visit_Attribute(n)
 
-    visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        pass  # nested classes have their own attributes
 
     def _assign(self, target, kind):
         if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) \
@@ -497,11 +506,14 @@ def document_source(text: str) -> tuple[str, list[tuple[int, str]]]:
 
 def _excluded(rel: pathlib.Path, patterns) -> bool:
     """True if a pattern matches the relative path or one of its parent folders,
-    so both "vendored" and "vendored/*" skip everything under vendored/."""
+    so both "vendored" and "vendored/*" skip everything under vendored/. A pattern
+    without a slash also matches a name at any depth."""
     parts = rel.parts
+    patterns = [q for q in (p.removeprefix("./").rstrip("/") for p in patterns) if q]
     prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
     return any(fnmatch.fnmatchcase(prefix, pattern)
-               for pattern in patterns for prefix in prefixes)
+               for pattern in patterns
+               for prefix in (prefixes if "/" in pattern else [*prefixes, *parts]))
 
 
 def iter_files(paths, exclude=()):

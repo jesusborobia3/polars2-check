@@ -21,7 +21,7 @@ In Markdown and Quarto it reads the fenced Python blocks (`python`, `py`, `{pyth
 
 ## Options
 
-- `--exclude PATTERN` skips files whose path relative to the scanned folder matches PATTERN (repeatable, e.g. `--exclude 'vendored/*'`); a file passed explicitly is always scanned.
+- `--exclude PATTERN` skips files and folders that match, relative to the scanned folder: `vendored` (at any depth), `'old/*.py'`. Repeat it for more patterns. A file passed explicitly is always scanned.
 - `--all` also shows "maybe" findings: the type could not be worked out, or it depends on your data.
 - `--fail-on error|silent|never` sets when the exit code is 1. The default is `error`. "Maybe" findings never count.
 - `--format text|json|github`
@@ -36,6 +36,7 @@ Code that already supports both versions (`try`/`except AttributeError`, or an `
 - uses: jesusborobia3/polars2-check@v0
   with:
     paths: src
+    exclude: vendored old/*.py   # optional
 ```
 
 ## How the rules are checked

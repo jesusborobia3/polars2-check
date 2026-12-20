@@ -79,6 +79,19 @@ class A:
                 self.assertEqual(ids(src, sure=False), ["removed-method"])
                 self.assertEqual(ids(src, sure=True), [])
 
+    def test_attribute_set_in_a_closure_stays_uncertain(self):
+        src = IMP + """
+class A:
+    def __init__(self):
+        self.df = pl.DataFrame()
+        def later():
+            self.df = load()
+        self.later = later
+    def use(self):
+        return self.df.melt()
+"""
+        self.assertEqual(ids(src, sure=True), [])
+
     def test_self_frame_is_local_to_its_class(self):
         src = IMP + """
 class A:
@@ -251,6 +264,12 @@ class Output(unittest.TestCase):
                                   "--format", "json")[1])
             self.assertEqual(data["files"], 1)
             self.assertEqual(len(data["findings"]), 1)
+            # a name matches at any depth, and a trailing slash is fine
+            (t / "src" / "vendored").mkdir(parents=True)
+            (t / "src" / "vendored" / "deep.py").write_text(IMP + "pl.DataFrame().melt()\n")
+            for pattern in ("vendored", "vendored/"):
+                data = json.loads(cli(tmp, "--exclude", pattern, "--format", "json")[1])
+                self.assertEqual(data["files"], 2)
             # a file passed explicitly is always scanned, even if it matches
             data = json.loads(cli(str(t / "vendored" / "skip.py"), "--exclude", "vendored/*",
                                   "--format", "json")[1])
