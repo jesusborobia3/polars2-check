@@ -35,11 +35,68 @@ class Finding:
         return asdict(self)
 
 
+class _SelfAssignments(ast.NodeVisitor):
+    """Collect consistent self attributes without emitting findings in the first pass."""
+
+    def __init__(self, imports: Imports):
+        self.inf = Inferer(imports)
+        self.attrs: dict[str, object] = {}
+        self.methods: set[ast.AST] = set()
+
+    def collect(self, node: ast.ClassDef) -> dict[str, object]:
+        for method in node.body:
+            if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            args = method.args
+            positional = args.posonlyargs + args.args
+            if not positional or positional[0].arg != "self":
+                continue
+            if any(isinstance(d, ast.Name) and d.id in {"staticmethod", "classmethod"}
+                   for d in method.decorator_list):
+                continue
+            self.methods.add(method)
+            self.inf.scopes[-1] = {a.arg: annotation_kind(a.annotation, self.inf.imports)
+                                   for a in positional + args.kwonlyargs}
+            for stmt in method.body:
+                self.visit(stmt)
+        return self.attrs
+
+    def visit_FunctionDef(self, node):
+        pass  # nested functions and classes have their own bindings
+
+    visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
+
+    def _assign(self, target, kind):
+        if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) \
+                and target.value.id == "self":
+            if self.attrs.setdefault(target.attr, kind) != kind:
+                self.attrs[target.attr] = None
+        else:
+            self.inf.bind(target, kind)
+            self.visit(target)
+
+    def visit_Assign(self, node):
+        kind = self.inf.kind(node.value)
+        for target in node.targets:
+            self._assign(target, kind)
+
+    def visit_AnnAssign(self, node):
+        kind = annotation_kind(node.annotation, self.inf.imports)
+        self._assign(node.target, kind or (self.inf.kind(node.value) if node.value else None))
+
+    def visit_Attribute(self, node):
+        # Destructuring, augmented assignment and deletion invalidate certainty.
+        if isinstance(node.ctx, (ast.Store, ast.Del)) and isinstance(node.value, ast.Name) \
+                and node.value.id == "self":
+            self.attrs[node.attr] = None
+
+
 class Scanner(ast.NodeVisitor):
     def __init__(self, path: str, tree: ast.AST):
         self.path = path
         self.imports = Imports(tree)
         self.inf = Inferer(self.imports)
+        self.methods: set[ast.AST] = set()
         self.found: list[Finding] = []
         self.named: set[int] = set()    # calls whose result is renamed: f(...).alias(), x=f(...)
         self.written: set[str] = set()  # BytesIO variables written to and not rewound
@@ -87,19 +144,29 @@ class Scanner(ast.NodeVisitor):
         a = node.args
         for arg in [*a.posonlyargs, *a.args, *a.kwonlyargs]:
             scope[arg.arg] = annotation_kind(arg.annotation, self.imports)
+        outer = self.inf.self_attrs
+        if "self" in scope and node not in self.methods:
+            self.inf.self_attrs = {}
         self.inf.scopes.append(scope)
         written, self.written = self.written, set()
         for stmt in node.body:
             self.visit(stmt)
         self.written = written
         self.inf.scopes.pop()
+        self.inf.self_attrs = outer
 
     visit_FunctionDef = visit_AsyncFunctionDef = _function
 
     def visit_ClassDef(self, node):
+        # Methods can read attributes set by methods defined later in the file.
+        outer = self.inf.self_attrs
+        assignments = _SelfAssignments(self.imports)
+        self.inf.self_attrs = assignments.collect(node)
+        self.methods.update(assignments.methods)
         self.inf.scopes.append({})
         self.generic_visit(node)
         self.inf.scopes.pop()
+        self.inf.self_attrs = outer
 
     def visit_Assign(self, node):
         self.visit(node.value)

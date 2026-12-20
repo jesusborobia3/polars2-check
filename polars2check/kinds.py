@@ -114,6 +114,7 @@ class Inferer:
     def __init__(self, imports: Imports):
         self.imports = imports
         self.scopes: list[dict[str, object]] = [{}]
+        self.self_attrs: dict[str, object] = {}
 
     def lookup(self, name: str):
         for scope in reversed(self.scopes):
@@ -159,6 +160,8 @@ class Inferer:
                 return "series" if isinstance(idx, ast.Constant) and isinstance(idx.value, str) else None
             return "other" if base == "other" else None
         if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "self" and node.attr in self.self_attrs:
+                return self.self_attrs[node.attr]
             base = self.kind(node.value)
             if node.attr in NAMESPACES and (base in COLUMNS or base is None):
                 return (node.attr, base)
