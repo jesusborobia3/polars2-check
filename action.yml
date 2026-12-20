@@ -10,9 +10,6 @@ inputs:
   all:
     description: Set to true to also show 'maybe' findings
     default: "false"
-  exclude:
-    description: Patterns to skip, separated by spaces, matched against the path relative to the scanned folder
-    default: ""
 runs:
   using: composite
   steps:
@@ -22,11 +19,8 @@ runs:
         INPUT_PATHS: ${{ inputs.paths }}
         FAIL_ON: ${{ inputs.fail-on }}
         ALL: ${{ inputs.all }}
-        EXCLUDE: ${{ inputs.exclude }}
       run: |
         read -ra paths <<< "$INPUT_PATHS"
         args=(--format github --fail-on "$FAIL_ON")
         [ "$ALL" = true ] && args+=(--all)
-        read -ra excludes <<< "$EXCLUDE"
-        for pattern in "${excludes[@]}"; do args+=(--exclude "$pattern"); done
         python3 -m polars2check "${args[@]}" -- "${paths[@]}"
