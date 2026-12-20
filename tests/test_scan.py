@@ -52,6 +52,61 @@ class Messages(unittest.TestCase):
 
 
 class Inference(unittest.TestCase):
+    def test_self_frame_across_methods(self):
+        src = IMP + """
+class A:
+    def use(self):
+        return self.df.melt()
+    def __init__(self):
+        self.df = pl.read_csv("x.csv")
+    def reset(self):
+        self.df = pl.DataFrame()
+"""
+        self.assertEqual(ids(src, sure=True), ["removed-method"])
+
+    def test_conflicting_self_assignments_stay_uncertain(self):
+        for value in ("None", "unknown()", "pl.LazyFrame()"):
+            with self.subTest(value=value):
+                src = IMP + f"""
+class A:
+    def __init__(self):
+        self.df = pl.DataFrame()
+    def reset(self):
+        self.df = {value}
+    def use(self):
+        return self.df.melt()
+"""
+                self.assertEqual(ids(src, sure=False), ["removed-method"])
+                self.assertEqual(ids(src, sure=True), [])
+
+    def test_self_frame_is_local_to_its_class(self):
+        src = IMP + """
+class A:
+    def __init__(self, data: pl.DataFrame):
+        self.df = data
+    class B:
+        def use(self):
+            return self.df.melt()
+    def use(self):
+        return self.df.melt()
+class C:
+    def use(self):
+        return self.df.melt()
+"""
+        self.assertEqual([f.sure for f in scan_source(src)], [False, True, False])
+
+    def test_shadowed_self_does_not_use_outer_frame(self):
+        src = IMP + """
+class A:
+    def __init__(self):
+        self.df = pl.DataFrame()
+    def use(self):
+        def inner(self):
+            return self.df.melt()
+        return self.df.melt()
+"""
+        self.assertEqual([f.sure for f in scan_source(src)], [False, True])
+
     def test_file_without_polars_is_skipped(self):
         self.assertEqual(ids("import pandas as pd\npd.DataFrame().melt()"), [])
 
