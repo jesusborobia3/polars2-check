@@ -45,6 +45,33 @@ class Cases(unittest.TestCase):
         self.assertEqual(set(RULES) - {r for r, _, _ in CASES}, {"env-var"})
 
 
+class GroupedCounts(unittest.TestCase):
+    join = 'lf.join(lf, on="a", how="left")'
+
+    def test_explicit_unordered_count(self):
+        code = self.join + '.group_by("g", maintain_order=False).len().collect()'
+        self.assertEqual(ids(PRE + code), [])
+
+    def test_order_may_still_matter(self):
+        for chain in (
+            '.group_by("g", maintain_order=True).len()',
+            '.group_by("g", maintain_order=keep).len()',
+            '.group_by("g", **opts).len()',
+            '.group_by("g").len(**opts)',
+            '.group_by(pl.col("a").shift()).len()',
+            '.group_by("g", previous=pl.col("a").shift()).len()',
+            '.group_by("g").agg(pl.first("b"))',
+            '.group_by("g").agg(pl.col("b"))',
+            '.head(1).group_by("g").len()',
+        ):
+            with self.subTest(chain=chain):
+                self.assertIn("lazy-order", ids(PRE + self.join + chain + ".collect()"))
+
+    def test_only_the_immediate_join_is_counted(self):
+        code = '(' + self.join + '\n.join(lf, on="a", how="left", suffix="_next").group_by("a").len())'
+        self.assertEqual(ids(PRE + code), ["lazy-order"])
+
+
 class Messages(unittest.TestCase):
     def test_no_replacement_reads_well(self):
         f, = scan_source(IMP + "pl.corr('a', 'b', ddof=1)")
