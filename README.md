@@ -29,6 +29,23 @@ In Markdown and Quarto it reads the fenced Python blocks (`python`, `py`, `{pyth
 
 Code that already supports both versions (`try`/`except AttributeError`, or an `if` on the version) is not reported as an error.
 
+## pre-commit
+
+Add this hook to `.pre-commit-config.yaml` to check staged Python files and
+notebooks. For reproducible installs, replace `main` with a commit SHA that
+includes the hook.
+
+```yaml
+repos:
+  - repo: https://github.com/jesusborobia3/polars2-check
+    rev: main
+    hooks:
+      - id: polars2check
+```
+
+Run `pre-commit install` once. To check existing files, run
+`pre-commit run polars2check --all-files`.
+
 ## GitHub Action
 
 ```yaml
