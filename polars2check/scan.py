@@ -450,11 +450,19 @@ def scan_source(source: str, path: str = "<string>") -> list[Finding]:
 def notebook_source(text: str) -> str:
     """Code cells joined together; IPython magics become comments so it still parses."""
     out = []
-    for cell in json.loads(text).get("cells", []):
+    notebook = json.loads(text)
+    if not isinstance(notebook, dict) or not isinstance(notebook.get("cells"), list):
+        raise ValueError("expected a notebook with a list of cells")
+    for cell in notebook["cells"]:
+        if not isinstance(cell, dict):
+            raise ValueError("expected a notebook cell object")
         if cell.get("cell_type") != "code":
             continue
         src = cell.get("source", "")
-        src = "".join(src) if isinstance(src, list) else src
+        if isinstance(src, list) and all(isinstance(line, str) for line in src):
+            src = "".join(src)
+        if not isinstance(src, str):
+            raise ValueError("expected a code string or list of strings")
         if src.startswith("%%"):
             src = "\n".join("# " + ln for ln in src.splitlines())
         out += [re.sub(r"^(\s*)[%!].*$", r"\1pass", ln) for ln in src.splitlines()]

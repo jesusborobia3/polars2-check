@@ -194,6 +194,19 @@ class Guards(unittest.TestCase):
 
 
 class Output(unittest.TestCase):
+    def test_invalid_notebook_shapes_do_not_abort_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for i, data in enumerate([[], {"cells": None}, {"cells": [None]},
+                                      {"cells": [{"cell_type": "code", "source": [1]}]},
+                                      {"cells": [{"cell_type": "code", "source": None}]}]):
+                (root / f"{i}.ipynb").write_text(json.dumps(data), encoding="utf-8")
+            (root / "valid.py").write_text(IMP + "pl.DataFrame().explode(\'a\')", encoding="utf-8")
+            _, out = cli(tmp, "--format", "json")
+            result = json.loads(out)
+            self.assertEqual(len(result["unparsed"]), 5)
+            self.assertTrue(result["findings"])
+
     def test_ignore_comment(self):
         self.assertEqual(ids(IMP + "pl.DataFrame().melt()  # polars2: ignore"), [])
         self.assertEqual(ids(IMP + "pl.DataFrame().melt()  # polars2: ignore[removed-method]"), [])
