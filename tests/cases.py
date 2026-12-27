@@ -142,6 +142,8 @@ CLEAN = [
     'out = df.select(pl.col("a").approx_n_unique())',
     'out = df.join(df, on="a", how="full", nulls_equal=True).sort("a")',
     'out = lf.join(lf, on="a", how="left", maintain_order="left").collect()',
+    # Compare counts in a stable order without a Polars .sort() masking the join rule.
+    'out = sorted(lf.join(lf, on="a", how="left").group_by("a").len().collect().rows())',
     'out = lf.unpivot(["a", "b"], index="g").sort(pl.all()).collect()',
     'out = lf.unpivot(["a", "b"], index="g").filter(pl.col("value") > 0).sort(pl.all()).collect()',
     'out = pl.DataFrame({"a": [[1], []]}).explode("a", empty_as_null=True)',

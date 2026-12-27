@@ -110,6 +110,7 @@ class Scanner(ast.NodeVisitor):
         self.named: set[int] = set()    # calls whose result is renamed: f(...).alias(), x=f(...)
         self.written: set[str] = set()  # BytesIO variables written to and not rewound
         self.sorted: set[int] = set()   # chains that end in .sort(): row order does not matter
+        self.counted: set[int] = set()  # only the direct input to .group_by("key").len()
         self.no_nulls: set[int] = set() # chains where .drop_nulls() follows an explode()
         self.direct: set[int] = set()   # arguments passed straight to select(), with_columns()...
         self.guard: str | None = None   # "skip" in a fallback, "maybe" under a version check
@@ -356,6 +357,16 @@ class Scanner(ast.NodeVisitor):
             if not (ints and values == sorted(values)):  # already in file order
                 self.add(node, "csv-column-order", sure=ints)
 
+    def _mark_counted(self, node: ast.AST) -> None:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "group_by" and node.args):
+            return
+        # Expressions may depend on row order, and **kwargs may set maintain_order.
+        if all(const_str(arg) is not None for arg in node.args) and all(
+                k.arg == "maintain_order" and isinstance(k.value, ast.Constant) and k.value.value is False
+                for k in node.keywords):
+            self.counted.add(id(node.func.value))
+
     def _method(self, node: ast.Call, f: ast.Attribute, base) -> None:
         m, at = f.attr, self.at(node)
         if base == "other":
@@ -381,6 +392,8 @@ class Scanner(ast.NodeVisitor):
 
         if isinstance(base, tuple) and base[0] == "gb" and m == "count" and not node.args:
             self.add(at, "groupby-count")
+        if m == "len" and base == ("gb", "lf") and not node.args and not node.keywords:
+            self._mark_counted(f.value)
         if m == "join" and const_str(kwarg(node, "how")) in ("outer", "outer_coalesce"):
             how = const_str(kwarg(node, "how"))
             sure = self.match(base, ("df", "lf"), how == "outer_coalesce")
@@ -412,7 +425,7 @@ class Scanner(ast.NodeVisitor):
         if base == "lf" and id(node) not in self.sorted:
             if m == "unpivot":
                 self.add(at, "lazy-order", name=m, use="sort the result if you rely on it")
-            if m == "join" and const_str(kwarg(node, "how")) == "left" \
+            if m == "join" and id(node) not in self.counted and const_str(kwarg(node, "how")) == "left" \
                     and kwarg(node, "maintain_order") is None:
                 self.add(at, "lazy-order", name="left join",
                          use="pass maintain_order=\"left\" if you rely on it")
